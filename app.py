@@ -4,6 +4,7 @@ import json
 import os
 import re
 import time
+import urllib.request
 from datetime import datetime
 
 import pandas as pd
@@ -629,6 +630,48 @@ details {{ margin-top: 0.6rem; color: #334155; }}
 </html>"""
 
 
+@st.cache_resource(show_spinner=False)
+def get_unicode_font_path() -> str | None:
+    """Locate or download a Unicode TTF font supporting Arabic, Urdu, and Latin."""
+    candidates = [
+        "/tmp/Amiri-Regular.ttf",
+        "/usr/share/fonts/truetype/amiri/Amiri-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "C:/Windows/Fonts/arial.ttf",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    try:
+        dest = "/tmp/Amiri-Regular.ttf"
+        urllib.request.urlretrieve(
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Regular.ttf",
+            dest,
+        )
+        if os.path.exists(dest):
+            return dest
+    except Exception:
+        pass
+    return None
+
+
+def format_pdf_text(text: str, unicode_enabled: bool) -> str:
+    text = str(text or "")
+    text = re.sub(r"(\S{55})", r"\1 ", text)
+    if not unicode_enabled:
+        return sanitize_latin1(text)
+    if re.search(r"[\u0600-\u06FF]", text):
+        try:
+            import arabic_reshaper
+            from bidi.algorithm import get_display
+            reshaped = arabic_reshaper.reshape(text)
+            return get_display(reshaped)
+        except Exception:
+            return text
+    return text
+
+
 def build_pdf_export(quiz: dict, include_answers: bool = True) -> bytes:
     pdf = FPDF()
     pdf.set_margins(15, 15, 15)
@@ -636,27 +679,41 @@ def build_pdf_export(quiz: dict, include_answers: bool = True) -> bytes:
     pdf.add_page()
     usable_w = pdf.epw
 
-    pdf.set_x(pdf.l_margin)
-    pdf.set_font("Helvetica", "B", 16)
-    pdf.multi_cell(usable_w, 8, sanitize_latin1(quiz.get("title", "AI Quiz")))
+    font_path = get_unicode_font_path()
+    unicode_ok = False
+    font_family = "Helvetica"
+    if font_path:
+        try:
+            pdf.add_font("UniFont", "", font_path)
+            pdf.add_font("UniFont", "B", font_path)
+            pdf.add_font("UniFont", "I", font_path)
+            font_family = "UniFont"
+            unicode_ok = True
+        except Exception:
+            font_family = "Helvetica"
+            unicode_ok = False
 
     pdf.set_x(pdf.l_margin)
-    pdf.set_font("Helvetica", "", 10)
+    pdf.set_font(font_family, "B", 16)
+    pdf.multi_cell(usable_w, 8, format_pdf_text(quiz.get("title", "AI Quiz"), unicode_ok))
+
+    pdf.set_x(pdf.l_margin)
+    pdf.set_font(font_family, "", 10)
     meta = f"Topic: {quiz.get('topic', '')}  |  Class: {quiz.get('class_level', '')}  |  Difficulty: {quiz.get('difficulty', '')}"
-    pdf.multi_cell(usable_w, 6, sanitize_latin1(meta))
+    pdf.multi_cell(usable_w, 6, format_pdf_text(meta, unicode_ok))
     pdf.ln(4)
 
     for q in quiz["questions"]:
         pdf.set_x(pdf.l_margin)
-        pdf.set_font("Helvetica", "B", 11)
-        pdf.multi_cell(usable_w, 6, sanitize_latin1(f"Q{q['id']}. {q['question']} ({q.get('points', 1)} pt)"))
-        pdf.set_font("Helvetica", "", 10)
+        pdf.set_font(font_family, "B", 11)
+        pdf.multi_cell(usable_w, 6, format_pdf_text(f"Q{q['id']}. {q['question']} ({q.get('points', 1)} pt)", unicode_ok))
+        pdf.set_font(font_family, "", 10)
         if q.get("options"):
             labels = ["A", "B", "C", "D"]
             for idx, opt in enumerate(q["options"]):
                 lbl = labels[idx] if idx < len(labels) else str(idx + 1)
                 pdf.set_x(pdf.l_margin)
-                pdf.multi_cell(usable_w, 5.5, sanitize_latin1(f"    {lbl}) {opt}"))
+                pdf.multi_cell(usable_w, 5.5, format_pdf_text(f"    {lbl}) {opt}", unicode_ok))
         else:
             pdf.set_x(pdf.l_margin)
             pdf.multi_cell(usable_w, 6, "    Answer: ______________________________________________")
@@ -665,16 +722,16 @@ def build_pdf_export(quiz: dict, include_answers: bool = True) -> bytes:
     if include_answers:
         pdf.add_page()
         pdf.set_x(pdf.l_margin)
-        pdf.set_font("Helvetica", "B", 14)
+        pdf.set_font(font_family, "B", 14)
         pdf.multi_cell(usable_w, 8, "Answer Key & Explanations")
         pdf.ln(2)
         for q in quiz["questions"]:
             pdf.set_x(pdf.l_margin)
-            pdf.set_font("Helvetica", "B", 10)
-            pdf.multi_cell(usable_w, 5.5, sanitize_latin1(f"Q{q['id']}: {q.get('correct_answer', '')}"))
+            pdf.set_font(font_family, "B", 10)
+            pdf.multi_cell(usable_w, 5.5, format_pdf_text(f"Q{q['id']}: {q.get('correct_answer', '')}", unicode_ok))
             pdf.set_x(pdf.l_margin)
-            pdf.set_font("Helvetica", "I", 9.5)
-            pdf.multi_cell(usable_w, 5, sanitize_latin1(f"Explanation: {q.get('explanation', '')}"))
+            pdf.set_font(font_family, "I", 9.5)
+            pdf.multi_cell(usable_w, 5, format_pdf_text(f"Explanation: {q.get('explanation', '')}", unicode_ok))
             pdf.ln(2)
 
     return bytes(pdf.output())
