@@ -8,10 +8,6 @@ An interactive, multi-level educational quiz generator powered by **Groq AI** an
 
 🔗 **Try the Live App:** [Click here to open AI Quiz Generator](https://quiz-generator-cnyaxkamyqsduoe2x5kgy7.streamlit.app/)
 
-> _(Replace `https://YOUR-STREAMLIT-APP-LINK.streamlit.app/` above with your actual Streamlit Community Cloud URL before pushing to GitHub.)_
-
----
-
 ## ✨ Key Features
 
 - **⚡ Fast & Free Groq AI Models:** Automatically loads active free-tier models from your Groq account (such as `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and `qwen/qwen3.8-27b`).
